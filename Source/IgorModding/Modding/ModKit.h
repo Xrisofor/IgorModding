@@ -61,10 +61,10 @@ class IGORMODDING_API UModKit : public UObject
     GENERATED_BODY()
 
 public:
-    // Выполняет поиск всех модов, которые находятся в папке Mods
-    // Searches for all mods that are in the Mods folder
+    // Выполняет поиск всех модов в папке Mods. При синхронном сканировании результат доступен сразу после вызова (возможен кратковременный фриз). При асинхронном сканировании обработка выполняется по одному моду за тик, о завершении сообщает OnModsScanCompleted
+    // Searches for all mods in the Mods folder. With synchronous scanning, results are available immediately after the call (a brief freeze may occur). With asynchronous scanning, mods are processed one per tick, and completion is reported through OnModsScanCompleted
     UFUNCTION(BlueprintCallable)
-    void FindMods();
+    void FindMods(bool bSync = true);
 
     // Выполняет поиск мода по названию, а не по FriendlyName
     // Searches for a mod by name, not by FriendlyName
@@ -76,8 +76,8 @@ public:
     UFUNCTION(BlueprintCallable)
     FString GetModsDirectory() const;
 
-    // Возвращает все найденные моды.
-    // Returns all discovered mods.
+    // Возвращает все найденные моды
+    // Returns all discovered mods
     UFUNCTION(BlueprintPure)
     TArray<FMod> GetAllMods() const { return AllMods; }
     
@@ -214,6 +214,7 @@ public:
 
 private:
     bool bIsScanning = false;
+    bool bIsSync = false;
     TArray<FString> ModFoldersQueue;
     void ProcessNextMod();
     void FinishScan(EModScanResult Result);

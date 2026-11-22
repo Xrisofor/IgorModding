@@ -15,7 +15,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogModKit, Log, All);
 
-void UModKit::FindMods()
+void UModKit::FindMods(bool bSync)
 {
     if (bIsScanning)
     {
@@ -25,6 +25,7 @@ void UModKit::FindMods()
     
     UE_LOG(LogModKit, Display, TEXT("Finding mods..."));
     bIsScanning = true;
+    bIsSync = bSync;
     
     AllMods.Empty();
     AllModMaps.Empty();
@@ -40,6 +41,17 @@ void UModKit::FindMods()
 
     IFileManager::Get().FindFiles(ModFoldersQueue, *(TargetDir / TEXT("*")), false, true);
     
+    // Sync
+    if (bSync)
+    {
+        while (ModFoldersQueue.Num() > 0)
+            ProcessNextMod();
+        
+        FinishScan(EModScanResult::Success);
+        return;
+    }
+    
+    // Async
     if (ModFoldersQueue.Num() > 0)
         ProcessNextMod();
     else
@@ -78,6 +90,9 @@ void UModKit::ProcessNextMod()
 
     if (!Plugin.IsValid())
     {
+        if (bIsSync)
+            return;
+        
         if (GetWorld())
             GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
         else
@@ -177,10 +192,13 @@ void UModKit::ProcessNextMod()
         }
     }
     
-    if (GetWorld())
-        GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
-    else
-        FinishScan(EModScanResult::Failed);
+    if (!bIsSync)
+    {
+        if (GetWorld())
+            GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
+        else
+            FinishScan(EModScanResult::Failed);
+    }
 }
 
 void UModKit::FinishScan(EModScanResult Result)
@@ -191,5 +209,6 @@ void UModKit::FinishScan(EModScanResult Result)
     ModFoldersQueue.Empty();
     
     bIsScanning = false;
+    bIsSync = false;
     OnModsScanCompleted.Broadcast(Result);
 }

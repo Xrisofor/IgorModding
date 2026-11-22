@@ -8,8 +8,8 @@
 
 // Only PC (No Mobile)
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
-	#include "ThirdParty/Steamworks/Steamv151/sdk/public/steam/steam_api.h"
-	#include "ThirdParty/Steamworks/Steamv151/sdk/public/steam/isteamugc.h"
+	#include "steam/steam_api.h"
+	#include "steam/isteamugc.h"
 #endif
 
 class FModPublishHandler : public FTickableEditorObject

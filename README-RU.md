@@ -2,11 +2,11 @@
 
 [>> English version <<](README.md)
 
-> Только для Unreal Engine 4.27 (поддержка UE5 находится в отдельной ветке)
+> Для Unreal Engine 5 (тестировалось на 5.8)
 
 Система моддинга для Unreal Engine в духе оригинального Hello Neighbor Mod Kit.
 
-> **Важно:** Проект полностью на **C++**. Чтобы открыть его в Unreal Engine, у вас обязательно должна быть установлена **Visual Studio 2019** с поддержкой C++. Если вы работаете только на Blueprints и не умеете компилировать C++ проекты - открыть проект не получится. При этом сами моды внутри проекта делаются как обычно на Blueprints.
+> **Важно:** Проект полностью на **C++**. Чтобы открыть его в Unreal Engine, у вас обязательно должна быть установлена **Visual Studio 2022** с поддержкой C++. Если вы работаете только на Blueprints и не умеете компилировать C++ проекты - открыть проект не получится. При этом сами моды внутри проекта делаются как обычно на Blueprints.
 
 ---
 
@@ -79,26 +79,37 @@
 
 ## Сборка игры
 
-Чтобы игра видела моды, её нужно собирать через **Project Launcher**:
+Чтобы игра видела моды, её нужно собирать через **Project Launcher** (Tools → Project Launcher):
 
-1. Создайте профиль сборки с любым именем.
-2. **Build** - любой тип (например, Shipping или Development).
-3. **Cook** - выберите платформу (`WindowsNoEditor` и/или `Android ASTC`).
-4. **Cook → Release / DLC / Patching Settings**:
-    - Включите **Create a release version of the game for distribution**.
-    - Укажите имя релиза (например, `1.0`).
-    - Эту же версию укажите в настройках плагина (**Project Settings → Plugins → Hello Neighbor Mod → Based On Release Version**).
-5. **Cook → Advanced Settings** - включите **только** эти два пункта:
-    - **Save packages without versions**
-    - **Store all content in a single file (UnrealPak)**  
-    
-    *Остальные галочки в этой вкладке выключите, иначе запакованные моды игра не увидит.*
-6. **Package** - укажите путь, куда сохранить билд.
-7. **Archive** - выключено.
-8. **Deploy** - **Do not deploy**.
+1. В окне **Project Launcher** добавьте задачу **Build, Cook & Run** (или настройте текущую).
+2. **General Settings**:
+    - **Project**: выберите проект (например, `IgorModding`).
+3. **Build, Cook & Run**:
+    - **Target**: `IgorModding (Project Default)`.
+    - **Platform**: `Windows`.
+    - **Game Architecture**: `Project Default`.
+    - **Configuration**: `Shipping` (или `Development`).
+    - **Content Scheme**: `Pak Files`.
+    - **Content Scheme** (раскрывающийся список):
+        - Включите **Compress Pak Files**.
+        - Выключите **Generate Chunks**.
+    - **Cook**:
+        - Включите **Cook Content**.
+        - Выключите **Incremental Cook**.
+    - **Build**:
+        - Включите **Build the game**.
+        - Выключите **Build even if a pre-built target exists**.
+4. **Custom UAT Parameters**:
+    - Нажмите на меню из трёх точек (**⋮**) в правом верхнем углу блока **Build, Cook & Run**.
+    - В выпадающем меню выберите пункт **Custom UAT Parameters**, чтобы включить эту секцию.
+    - В появившейся секции **Custom UAT Parameters** в поле **Additional UAT Parameters** введите:
+        ```
+        -createreleaseversion=1.0 -unversionedcookedcontent
+        ```
+    - *Указанная версия (например, `1.0`) обязательно должна совпадать с версией в настройках плагина (**Project Settings → Plugins → Hello Neighbor Mod → Based On Release Version**).*
 
-### Скриншоты Project Launcher
+### Скриншот Project Launcher
 
-| Build & Cook | Release / DLC / Patching Settings | Advanced Settings | Package, Archive & Deploy |
-|:---:|:---:|:---:|:---:|
-| ![BuildCook](Resources/ProjectLauncher1.png) | ![ReleaseDLC](Resources/ProjectLauncher2.png) | ![Advanced](Resources/ProjectLauncher3.png) | ![Package](Resources/ProjectLauncher4.png) |
+<div align="center">
+    <img src="Resources/ProjectLauncher.png" /><br />
+</div>

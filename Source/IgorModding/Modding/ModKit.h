@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AssetData.h"
+#include "AssetRegistry/AssetData.h"
 #include "Styling/SlateBrush.h"
 #include "Engine/Blueprint.h"
 #include "../Gameplay/Sosed/Sosed.h"
@@ -178,7 +178,13 @@ public:
             Mod = ActiveNeighbor.GetValue();
 
             FString GeneratedClassPath;
-            Mod.AssetData.GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassPath);
+            if (!Mod.AssetData.GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassPath) || GeneratedClassPath.IsEmpty())
+            {
+                FString ObjectPath = Mod.AssetData.GetSoftObjectPath().ToString();
+                if (!ObjectPath.EndsWith(TEXT("_C")))
+                    ObjectPath += TEXT("_C");
+                GeneratedClassPath = ObjectPath;
+            }
 
             if (!GeneratedClassPath.IsEmpty())
             {

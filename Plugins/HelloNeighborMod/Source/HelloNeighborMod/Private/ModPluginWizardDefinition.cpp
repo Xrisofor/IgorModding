@@ -29,22 +29,14 @@ bool FModPluginWizardDefinition::GetPluginIconPath(FString& OutIconPath) const
 	return true;
 }
 
-void FModPluginWizardDefinition::OnTemplateSelectionChanged(TArray<TSharedRef<FPluginTemplateDescription>> InSelectedItems, ESelectInfo::Type SelectInfo)
+void FModPluginWizardDefinition::OnTemplateSelectionChanged(TSharedPtr<FPluginTemplateDescription> InSelectedItem, ESelectInfo::Type SelectInfo)
 {
-	CurrentTemplateDefinition.Reset();
-	
-	if (InSelectedItems.Num() > 0)
-		CurrentTemplateDefinition = InSelectedItems[0];
+	CurrentTemplateDefinition = InSelectedItem;
 }
 
-TArray<TSharedPtr<FPluginTemplateDescription>> FModPluginWizardDefinition::GetSelectedTemplates() const
+TSharedPtr<FPluginTemplateDescription> FModPluginWizardDefinition::GetSelectedTemplate() const
 {
-	TArray<TSharedPtr<FPluginTemplateDescription>> Selection;
-	
-	if (CurrentTemplateDefinition.IsValid())
-		Selection.Add(CurrentTemplateDefinition);
-	
-	return Selection;
+	return CurrentTemplateDefinition;
 }
 
 TSharedPtr<class SWidget> FModPluginWizardDefinition::GetCustomHeaderWidget()
@@ -111,8 +103,10 @@ void FModPluginWizardDefinition::PopulateTemplatesSource()
 			UE_LOG(LogTemp, Warning, TEXT("HelloNeighborMod: template '%s' skipped, folder not found: %s"), *T.TemplateId.ToString(), *Path);
 			continue;
 		}
-		TemplateDefinitions.Add(MakeShared<FPluginTemplateDescription>(
-			T.TemplateName, T.TemplateDescription, Path, true, EHostType::Runtime));
+		TSharedRef<FPluginTemplateDescription> TemplateDesc = MakeShared<FPluginTemplateDescription>(
+			T.TemplateName, T.TemplateDescription, Path, true, EHostType::Runtime);
+		TemplateDesc->bCanBePlacedInEngine = false;
+		TemplateDefinitions.Add(TemplateDesc);
 	}
 }
 
@@ -128,9 +122,9 @@ void FModPluginWizardDefinition::PluginCreated(const FString& PluginName, bool b
     TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ProjectJsonStr);
     if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid()) return;
     
-    if (JsonObject->HasField("AdditionalPluginDirectories"))
+    if (JsonObject->HasField(TEXT("AdditionalPluginDirectories")))
     {
-        JsonObject->RemoveField("AdditionalPluginDirectories");
+        JsonObject->RemoveField(TEXT("AdditionalPluginDirectories"));
         FString OutputString;
         TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
         if (FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer))

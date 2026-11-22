@@ -34,9 +34,9 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
 
-#include "EditorStyleSet.h"
-#define DEFAULT_EDITOR_STYLE FEditorStyle
-#define GET_EDITOR_STYLE_NAME FEditorStyle::GetStyleSetName()
+#include "Styling/AppStyle.h"
+#define DEFAULT_EDITOR_STYLE FAppStyle
+#define GET_EDITOR_STYLE_NAME FAppStyle::GetAppStyleSetName()
 
 #define LOCTEXT_NAMESPACE "FHelloNeighborModModule"
 
@@ -91,7 +91,7 @@ void FHelloNeighborModModule::RegisterMenus()
 {
 	FToolMenuOwnerScoped OwnerScoped(this);
 
-	UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar");
+	UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.PlayToolBar");
 	if (Toolbar)
 	{
 		FToolMenuSection& Section = Toolbar->FindOrAddSection("HelloNeighborMod");
@@ -104,6 +104,7 @@ void FHelloNeighborModModule::RegisterMenus()
 			LOCTEXT("CreateModTooltip", "Create a new mod using templates"),
 			FSlateIcon(FHelloNeighborModStyle::Get().GetStyleSetName(), "HelloNeighborMod.CreateNewMod")
 		);
+		CreateModEntry.StyleNameOverride = "CalloutToolbar";
 		Section.AddEntry(CreateModEntry);
 		
 		// Package Mod Combo Button
@@ -115,6 +116,7 @@ void FHelloNeighborModModule::RegisterMenus()
 			LOCTEXT("PackageModTooltip", "Select a mod and platform to package"),
 			FSlateIcon(FHelloNeighborModStyle::Get().GetStyleSetName(), "HelloNeighborMod.PackageMod")
 		);
+		PackageEntry.StyleNameOverride = "CalloutToolbar";
 		Section.AddEntry(PackageEntry);
 		
 		// If Steam Init & Steam User Auth
@@ -129,7 +131,7 @@ void FHelloNeighborModModule::RegisterMenus()
 				LOCTEXT("PublishModTooltip", "Upload your mods to the Workshop"),
 				FSlateIcon(FHelloNeighborModStyle::Get().GetStyleSetName(), "HelloNeighborMod.PublicationMod")
 			);
-			
+			PublishEntry.StyleNameOverride = "CalloutToolbar";
 			Section.AddEntry(PublishEntry);
 		}
 	}
@@ -169,30 +171,26 @@ void FHelloNeighborModModule::FillPlatformSubMenu(FMenuBuilder& MenuBuilder, FSt
 	const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
 	const bool bAllPlatforms = !Project || Project->TargetPlatforms.Num() == 0;
 
-	for (const PlatformInfo::FPlatformInfo& Info : PlatformInfo::GetPlatformInfoArray())
+	for (const PlatformInfo::FTargetPlatformInfo* Info : PlatformInfo::GetVanillaPlatformInfoArray())
 	{
-		if (Info.PlatformInfoName != Info.VanillaPlatformName) continue;
+		if (!Info || Info->PlatformType != EBuildTargetType::Game) continue;
 
-		if (Info.PlatformType != EBuildTargetType::Game) continue;
-		if (!Info.bEnabledForUse) continue;
-		if (Info.SDKStatus != PlatformInfo::EPlatformSDKStatus::Installed) continue;
+		if (!bAllPlatforms && !Project->TargetPlatforms.Contains(Info->IniPlatformName)) continue;
 
-		if (!bAllPlatforms && !Project->TargetPlatforms.Contains(Info.TargetPlatformName)) continue;
+		const FString UatName = Info->DataDrivenPlatformInfo ? Info->DataDrivenPlatformInfo->UBTPlatformString : Info->IniPlatformName.ToString();
 
-		const FString UatName = Info.UBTTargetId.ToString();
+		if (bIsPublishMenu && (UatName == TEXT("Android") || Info->IniPlatformName == TEXT("Android"))) continue;
 
-		if (bIsPublishMenu && UatName == TEXT("Android")) continue;
-
-		FText Label = Info.DisplayName;
-		FText Tooltip = FText::Format(LOCTEXT("BuildForPlatform", "Build for {0}"), Info.DisplayName);
+		FText Label = Info->DisplayName;
+		FText Tooltip = FText::Format(LOCTEXT("BuildForPlatform", "Build for {0}"), Info->DisplayName);
 
 		if (bIsPublishMenu)
 		{
 			const bool bIsPackaged = FModPackageHandler::IsModPackaged(ModName, UatName);
 
 			Label = bIsPackaged ?
-				FText::Format(LOCTEXT("UploadReady", "Upload {0}"), Info.DisplayName) :
-				FText::Format(LOCTEXT("BuildAndUpload", "Build & Upload {0}"), Info.DisplayName);
+				FText::Format(LOCTEXT("UploadReady", "Upload {0}"), Info->DisplayName) :
+				FText::Format(LOCTEXT("BuildAndUpload", "Build & Upload {0}"), Info->DisplayName);
 
 			Tooltip = bIsPackaged ?
 				LOCTEXT("UploadTip", "Files found for this platform. Ready to upload.") :
@@ -201,7 +199,7 @@ void FHelloNeighborModModule::FillPlatformSubMenu(FMenuBuilder& MenuBuilder, FSt
 
 		MenuBuilder.AddMenuEntry(
 			Label, Tooltip,
-			FSlateIcon(GET_EDITOR_STYLE_NAME, Info.GetIconStyleName(PlatformInfo::EPlatformIconSize::Normal)),
+			FSlateIcon(GET_EDITOR_STYLE_NAME, Info->GetIconStyleName(EPlatformIconSize::Normal)),
 			FUIAction(FExecuteAction::CreateLambda([ModName, UatName, bIsPublishMenu]() {
 				if (bIsPublishMenu)
 					FModPublishHandler::Get().PublishMod(ModName, UatName);
@@ -255,7 +253,13 @@ void FHelloNeighborModModule::OpenModEditor(TSharedRef<IPlugin> Plugin)
     MetadataObject->AddToRoot();
 
 	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	TSharedRef<IDetailsView> PropertyView = EditModule.CreateDetailView(FDetailsViewArgs(false, false, false, FDetailsViewArgs::ActorsUseNameArea, true));
+	FDetailsViewArgs PropertyViewArgs;
+	PropertyViewArgs.bAllowSearch = false;
+	PropertyViewArgs.bHideSelectionTip = false;
+	PropertyViewArgs.bShowOptions = false;
+	PropertyViewArgs.NameAreaSettings = FDetailsViewArgs::ActorsUseNameArea;
+	PropertyViewArgs.bShowObjectLabel = true;
+	TSharedRef<IDetailsView> PropertyView = EditModule.CreateDetailView(PropertyViewArgs);
 	PropertyView->SetObject(MetadataObject, true);
 
     TSharedPtr<SWindow> PropertiesWindow = SNew(SWindow)

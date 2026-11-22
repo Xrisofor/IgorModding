@@ -4,7 +4,7 @@
 #include "HelloNeighborModSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "PlatformInfo.h"
-#include "EditorStyleSet.h"
+#include "Styling/AppStyle.h"
 #include "IUATHelperModule.h"
 #include "Async/Async.h"
 #include "HAL/PlatformFileManager.h"
@@ -12,21 +12,24 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
-#define DEFAULT_EDITOR_STYLE FEditorStyle
+#define DEFAULT_EDITOR_STYLE FAppStyle
 
 FString FModPackageHandler::GetStageFolderName(FString Platform, FString Flavor)
 {
     const FName FlavorName = Flavor.IsEmpty() ? NAME_None : FName(*Flavor);
 
-    for (const PlatformInfo::FPlatformInfo& Info : PlatformInfo::GetPlatformInfoArray())
+    for (const PlatformInfo::FTargetPlatformInfo* Info : PlatformInfo::GetPlatformInfoArray())
     {
-        if (Info.PlatformType != EBuildTargetType::Game) continue;
-        if (Info.UBTTargetId.ToString() != Platform) continue;
-        if (Info.PlatformFlavor != FlavorName) continue;
+        if (!Info || Info->PlatformType != EBuildTargetType::Game) continue;
+        if (Info->DataDrivenPlatformInfo && Info->DataDrivenPlatformInfo->UBTPlatformString != Platform && Info->IniPlatformName != *Platform && Info->Name != *Platform) continue;
+        if (Info->PlatformFlavor != FlavorName) continue;
 
-        return Info.TargetPlatformName.ToString();
+        return Info->Name.ToString();
     }
 
+    if (Platform == TEXT("Win64") || Platform == TEXT("Windows")) return TEXT("Windows");
+    if (Platform == TEXT("Linux")) return TEXT("Linux");
+    if (Platform == TEXT("Android") && !Flavor.IsEmpty()) return FString::Printf(TEXT("Android_%s"), *Flavor);
     return Platform;
 }
 
@@ -68,22 +71,31 @@ void FModPackageHandler::PackageMod(FString ModName, FString TargetPlatform, FSt
     const FString ArchivePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ModArchive") / ModName);
     
     // UE Editor CMD
-    const FString EditorExe = TEXT("UE4Editor-Cmd.exe");
+    const FString EditorExe = TEXT("UnrealEditor-Cmd.exe");
     FString StageFolder = GetStageFolderName(TargetPlatform, CookFlavor);
     
     // Has a release been created?
-    const FString ReleasePath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Releases"), UHelloNeighborModSettings::Get()->BasedOnReleaseVersion, StageFolder);
+    FString ReleaseFolder = StageFolder;
+    FString ReleasePath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Releases"), UHelloNeighborModSettings::Get()->BasedOnReleaseVersion, ReleaseFolder);
     if (!FPaths::DirectoryExists(ReleasePath))
     {
-        FNotificationInfo Info(FText::Format(
-            NSLOCTEXT("HelloNeighborMod", "PkgNoRelease", "Base release not found: {0}"),
-            FText::FromString(ReleasePath)));
-        Info.ExpireDuration = 8.0f;
-        TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
-        if (Item.IsValid()) Item->SetCompletionState(SNotificationItem::CS_Fail);
+        if (FPaths::DirectoryExists(ReleasePath + TEXT("NoEditor")))
+        {
+            ReleaseFolder += TEXT("NoEditor");
+            ReleasePath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Releases"), UHelloNeighborModSettings::Get()->BasedOnReleaseVersion, ReleaseFolder);
+        }
+        else
+        {
+            FNotificationInfo Info(FText::Format(
+                NSLOCTEXT("HelloNeighborMod", "PkgNoRelease", "Base release not found: {0}"),
+                FText::FromString(ReleasePath)));
+            Info.ExpireDuration = 8.0f;
+            TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
+            if (Item.IsValid()) Item->SetCompletionState(SNotificationItem::CS_Fail);
 
-        OnComplete.ExecuteIfBound(false, ModName, StageFolder);
-        return;
+            OnComplete.ExecuteIfBound(false, ModName, StageFolder);
+            return;
+        }
     }
     
     FString PlatformArgs = FString::Printf(TEXT("-platform=%s -targetplatform=%s"), *TargetPlatform, *TargetPlatform);
@@ -122,6 +134,7 @@ void FModPackageHandler::PackageMod(FString ModName, FString TargetPlatform, FSt
         ShortName, 
         Description, 
         Icon, 
+        nullptr,
         ResultCallback
     );
 }

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IPluginWizardDefinition.h"
+#include "Features/IPluginsEditorFeature.h"
 #include "PluginDescriptor.h"
 #include "Widgets/SNullWidget.h"
 #include "Styling/SlateTypes.h"
@@ -17,9 +18,8 @@ public:
 	virtual void ClearTemplateSelection() override { CurrentTemplateDefinition.Reset(); };
 	virtual bool HasValidTemplateSelection() const override { return CurrentTemplateDefinition.IsValid(); };
 	
-	virtual void OnTemplateSelectionChanged(TArray<TSharedRef<FPluginTemplateDescription>> InSelectedItems, ESelectInfo::Type SelectInfo) override;
-	virtual TArray<TSharedPtr<FPluginTemplateDescription>> GetSelectedTemplates() const override;
-	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Type::Multi; }
+	virtual void OnTemplateSelectionChanged(TSharedPtr<FPluginTemplateDescription> InSelectedItem, ESelectInfo::Type SelectInfo) override;
+	virtual TSharedPtr<FPluginTemplateDescription> GetSelectedTemplate() const override;
 
 	virtual bool AllowsEnginePlugins() const { return false; };
 	virtual bool CanShowOnStartup() const override { return true; }

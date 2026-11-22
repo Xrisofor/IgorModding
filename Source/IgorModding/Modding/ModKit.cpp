@@ -109,10 +109,11 @@ void UModKit::ProcessNextMod()
         PluginContentPath.LeftChopInline(1);
     AssetRegistry.ScanPathsSynchronous({ PluginContentPath }, true);
     
-    TSet<FName> NeighborClassNames;
+    TSet<FTopLevelAssetPath> NeighborClassNames;
     {
-        const TArray<FName> RootClasses = { ASosed::StaticClass()->GetFName() };
-        AssetRegistry.GetDerivedClassNames(RootClasses, TSet<FName>(), NeighborClassNames);
+        const TArray<FTopLevelAssetPath> RootClasses = { ASosed::StaticClass()->GetClassPathName() };
+        TSet<FTopLevelAssetPath> ExcludeClasses;
+        AssetRegistry.GetDerivedClassNames(RootClasses, ExcludeClasses, NeighborClassNames);
     }
     
     FMod NewMod;
@@ -146,9 +147,9 @@ void UModKit::ProcessNextMod()
     Filter.PackagePaths.Add(FName(*PluginContentPath));
     Filter.bRecursivePaths = true;
     
-    Filter.ClassNames.Add(UWorld::StaticClass()->GetFName());
-    Filter.ClassNames.Add(UBlueprint::StaticClass()->GetFName());
-    Filter.ClassNames.Add(UBlueprintGeneratedClass::StaticClass()->GetFName());
+    Filter.ClassPaths.Add(UWorld::StaticClass()->GetClassPathName());
+    Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
+    Filter.ClassPaths.Add(UBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 
     TArray<FAssetData> ModAssets;
     AssetRegistry.GetAssets(Filter, ModAssets);
@@ -159,8 +160,8 @@ void UModKit::ProcessNextMod()
     
     for (const FAssetData& Asset : ModAssets)
     {
-        FString CurrentObjectPath = Asset.ObjectPath.ToString();
-        FName CurrentAssetClass = Asset.AssetClass;
+        FString CurrentObjectPath = Asset.GetSoftObjectPath().ToString();
+        FName CurrentAssetClass = Asset.AssetClassPath.GetAssetName();
         
         UE_LOG(LogModKit, Display, TEXT("Class PackagePath=%s"), *Asset.PackagePath.ToString());
         UE_LOG(LogModKit, Display, TEXT("Asset AssetName=%s, AssetClass=%s"), *Asset.AssetName.ToString(), *CurrentAssetClass.ToString());
@@ -180,9 +181,9 @@ void UModKit::ProcessNextMod()
         }
         else if (CurrentAssetClass == NAME_Blueprint || CurrentAssetClass == NAME_BlueprintGeneratedClass)
         {
-            const FName GeneratedClassName(*(Asset.AssetName.ToString() + TEXT("_C")));
-
-            if (NeighborClassNames.Contains(GeneratedClassName))
+            const FTopLevelAssetPath GeneratedClassPath(Asset.PackageName, FName(*(Asset.AssetName.ToString() + TEXT("_C"))));
+            
+            if (NeighborClassNames.Contains(GeneratedClassPath))
             {
                 FModData NewNeighbor;
                 static_cast<FMod&>(NewNeighbor) = NewMod;

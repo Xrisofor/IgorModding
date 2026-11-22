@@ -2,11 +2,11 @@
 
 [>> Русская версия <<](README-RU.md)
 
-> For Unreal Engine 4.27 only (UE5 support is in a separate branch)
+> For Unreal Engine 5 (tested on 5.8)
 
 A modding system for Unreal Engine in the vein of the original Hello Neighbor Mod Kit.
 
-> **Important:** This project is completely in **C++**. To open it in Unreal Engine, you must have **Visual Studio 2019** installed with C++ support. If you only work with Blueprints and don't know how to compile C++ projects, you won't be able to open the project. That said, creating mods inside the project is done with Blueprints as usual.
+> **Important:** This project is completely in **C++**. To open it in Unreal Engine, you must have **Visual Studio 2022** installed with C++ support. If you only work with Blueprints and don't know how to compile C++ projects, you won't be able to open the project. That said, creating mods inside the project is done with Blueprints as usual.
 
 ---
 
@@ -79,26 +79,37 @@ The plugin adds convenient toolbar buttons to the Unreal Editor for creating, pa
 
 ## Building the Game
 
-For the packaged game to detect mods, it must be built using the **Project Launcher**:
+For the packaged game to detect mods, it must be built using the **Project Launcher** (Tools → Project Launcher):
 
-1. Create a custom build profile with any name.
-2. **Build** - any build type (e.g., Shipping or Development).
-3. **Cook** - select the platform (`WindowsNoEditor` and/or `Android ASTC`).
-4. **Cook → Release / DLC / Patching Settings**:
-    - Enable **Create a release version of the game for distribution**.
-    - Enter the release name (e.g., `1.0`).
-    - Set the exact same version in the plugin settings (**Project Settings → Plugins → Hello Neighbor Mod → Based On Release Version**).
-5. **Cook → Advanced Settings** - enable **only** these two options:
-    - **Save packages without versions**
-    - **Store all content in a single file (UnrealPak)**  
-    
-    *Uncheck all other options in this section, otherwise packaged mods will not be detected by the game.*
-6. **Package** - specify the path where the build will be saved (**Local Directory Path**).
-7. **Archive** - disabled.
-8. **Deploy** - **Do not deploy**.
+1. In the **Project Launcher** window, add a **Build, Cook & Run** task (or configure an existing one).
+2. **General Settings**:
+    - **Project**: select `IgorModding` (or your project).
+3. **Build, Cook & Run**:
+    - **Target**: `IgorModding (Project Default)`.
+    - **Platform**: `Windows`.
+    - **Game Architecture**: `Project Default`.
+    - **Configuration**: `Shipping` (or `Development`).
+    - **Content Scheme**: `Pak Files`.
+    - **Content Scheme** (dropdown):
+        - Check **Compress Pak Files**.
+        - Uncheck **Generate Chunks**.
+    - **Cook**:
+        - Check **Cook Content**.
+        - Uncheck **Incremental Cook**.
+    - **Build**:
+        - Check **Build the game**.
+        - Uncheck **Build even if a pre-built target exists**.
+4. **Custom UAT Parameters**:
+    - Click the three dots menu (**⋮**) in the upper right corner of the **Build, Cook & Run** task header.
+    - Select **Custom UAT Parameters** to enable this section.
+    - In the **Custom UAT Parameters** section that appears, enter the following in **Additional UAT Parameters**:
+        ```
+        -createreleaseversion=1.0 -unversionedcookedcontent
+        ```
+    - *The version (e.g., `1.0`) must match the version set in the plugin settings (**Project Settings → Plugins → Hello Neighbor Mod → Based On Release Version**).*
 
-### Project Launcher Screenshots
+### Project Launcher Screenshot
 
-| Build & Cook | Release / DLC / Patching Settings | Advanced Settings | Package, Archive & Deploy |
-|:---:|:---:|:---:|:---:|
-| ![BuildCook](Resources/ProjectLauncher1.png) | ![ReleaseDLC](Resources/ProjectLauncher2.png) | ![Advanced](Resources/ProjectLauncher3.png) | ![Package](Resources/ProjectLauncher4.png) |
+<div align="center">
+    <img src="Resources/ProjectLauncher.png" /><br />
+</div>

@@ -1,6 +1,7 @@
 // (C) Xrisofor
 
 #include "ModKit.h"
+#include "SteamWorkshop.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -15,7 +16,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogModKit, Log, All);
 
-void UModKit::FindMods(bool bSync)
+#pragma region Find Mods
+void UModKit::FindMods(bool bSync, bool bSteamWorkshop)
 {
     if (bIsScanning)
     {
@@ -28,37 +30,166 @@ void UModKit::FindMods(bool bSync)
     bIsSync = bSync;
     
     AllMods.Empty();
-    AllModMaps.Empty();
-    AllModNeighbors.Empty();
-    
-    FString TargetDir = GetModsDirectory();
-    if (!IFileManager::Get().DirectoryExists(*TargetDir))
+    AllModAssets.Empty();
+
+    // Стандартный поиск модов из папки Mods
+    const FString TargetDir = GetModsDirectory();
+    if (IFileManager::Get().DirectoryExists(*TargetDir))
+        IFileManager::Get().FindFiles(ModFoldersQueue, *(TargetDir / TEXT("*")), false, true);
+
+    // Подтягиваем моды из Steam Workshop
+    if (bSteamWorkshop)
     {
-        IFileManager::Get().MakeDirectory(*TargetDir, true);
-        FinishScan(EModScanResult::Success);
-        return;
+        USteamWorkshop* Workshop = GetSteamWorkshop();
+        if (Workshop && Workshop->IsAvailable())
+        {
+            TArray<FString> WorkshopPaths = Workshop->GetInstalledPaths();
+            for (const FString& WPath : WorkshopPaths)
+                ModFoldersQueue.Add(WPath);
+        }
     }
 
-    IFileManager::Get().FindFiles(ModFoldersQueue, *(TargetDir / TEXT("*")), false, true);
+    TotalModsCount = ModFoldersQueue.Num();
+    CurrentScannedCount = 0;
     
-    // Sync
     if (bSync)
     {
         while (ModFoldersQueue.Num() > 0)
             ProcessNextMod();
-        
+        FinishScan(EModScanResult::Success);
+    }
+    else
+    {
+        if (ModFoldersQueue.Num() > 0)
+            ProcessNextMod();
+        else
+            FinishScan(EModScanResult::Success);
+    }
+}
+
+TSharedPtr<IPlugin> UModKit::GetModPlugin(const FString& Path) const
+{
+    // Этот мод уже есть в системе?
+    TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(Path);
+    if (Plugin.IsValid())
+        return Plugin;
+
+    // Если нет, то регистрируем
+    if (FPaths::DirectoryExists(Path))
+    {
+        TArray<FString> UPluginFiles;
+        IFileManager::Get().FindFiles(UPluginFiles, *(Path / TEXT("*.uplugin")), true, false);
+
+        if (UPluginFiles.Num() > 0)
+        {
+            const FString UPluginFilePath = Path / UPluginFiles[0];
+            const FString PluginName = FPaths::GetBaseFilename(UPluginFiles[0]);
+
+            // Считывание плагина, и монтируем
+            if (IPluginManager::Get().AddToPluginsList(UPluginFilePath))
+            {
+                IPluginManager::Get().MountNewlyCreatedPlugin(PluginName);
+                return IPluginManager::Get().FindPlugin(PluginName);
+            }
+            else
+                UE_LOG(LogModKit, Warning, TEXT("AddToPluginsList failed for: %s"), *UPluginFilePath);
+        }
+    }
+
+    return nullptr;
+}
+
+void UModKit::ProcessNextMod()
+{
+    if (ModFoldersQueue.Num() == 0)
+    {
         FinishScan(EModScanResult::Success);
         return;
     }
+
+    CurrentScannedCount++;
+    const FString FolderName = ModFoldersQueue.Pop();
+    const TSharedPtr<IPlugin> Plugin = GetModPlugin(FolderName);
     
-    // Async
-    if (ModFoldersQueue.Num() > 0)
-        ProcessNextMod();
-    else
-        FinishScan(EModScanResult::Success);
+    if (!Plugin.IsValid())
+    {
+        if (!bIsSync)
+        {
+            if (GetWorld())
+                GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
+            else
+                FinishScan(EModScanResult::Failed);
+        }
+        return;
+    }
+    
+    FMod NewMod;
+    NewMod.Name = Plugin->GetName();
+    NewMod.FriendlyName = Plugin->GetDescriptor().FriendlyName;
+    NewMod.Description = Plugin->GetDescriptor().Description;
+    NewMod.Author = Plugin->GetDescriptor().CreatedBy;
+    NewMod.Version = Plugin->GetDescriptor().VersionName;
+    NewMod.bIsBetaVersion = Plugin->GetDescriptor().bIsBetaVersion;
+
+    const FString IconPath = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources/Icon128.png"));
+    if (FPaths::FileExists(IconPath))
+    {
+        if (UTexture2D* IconTexture = UKismetRenderingLibrary::ImportFileAsTexture2D(this, IconPath))
+        {
+            NewMod.IconBrush.SetResourceObject(IconTexture);
+            NewMod.IconBrush.ImageSize = FVector2D(IconTexture->GetSizeX(), IconTexture->GetSizeY());
+        }
+    }
+
+    AllMods.Add(NewMod);
+    
+    FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+    IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+    FString PluginContentPath = Plugin->GetMountedAssetPath();
+    if (PluginContentPath.EndsWith(TEXT("/")))
+        PluginContentPath.LeftChopInline(1);
+    AssetRegistry.ScanPathsSynchronous({ PluginContentPath }, true);
+    
+    FARFilter Filter;
+    Filter.PackagePaths.Add(FName(*PluginContentPath));
+    Filter.bRecursivePaths = true;
+
+    TArray<FAssetData> RawAssets;
+    AssetRegistry.GetAssets(Filter, RawAssets);
+
+    for (const FAssetData& Asset : RawAssets)
+    {
+        FModAssetData Data;
+        Data.ModName = NewMod.Name;
+        Data.AssetData = Asset;
+        AllModAssets.Add(Data);
+    }
+
+    OnModsScanProgress.Broadcast(CurrentScannedCount, TotalModsCount, NewMod);
+    
+    if (!bIsSync)
+    {
+        if (GetWorld())
+            GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
+        else
+            FinishScan(EModScanResult::Failed);
+    }
 }
 
-FMod UModKit::FindMod(const FString& ModName) const
+void UModKit::FinishScan(EModScanResult Result)
+{
+    bIsScanning = false;
+    bIsSync = false;
+    ModFoldersQueue.Empty();
+    TotalModsCount = 0;
+    CurrentScannedCount = 0;
+    OnModsScanCompleted.Broadcast(Result);
+}
+#pragma endregion
+
+#pragma region Mods
+FMod UModKit::GetMod(const FString& ModName) const
 {
     for (const FMod& Mod : AllMods)
     {
@@ -76,139 +207,147 @@ FString UModKit::GetModsDirectory() const
     return FPaths::ProjectModsDir();
 #endif
 }
+#pragma endregion
 
-void UModKit::ProcessNextMod()
+#pragma region Assets
+TArray<FModAssetData> UModKit::GetAssets(const FString& ModName, TSubclassOf<UObject> FilterClass)
 {
-    if (ModFoldersQueue.Num() == 0)
-    {
-        FinishScan(EModScanResult::Success);
-        return;
-    }
-
-    FString FolderName = ModFoldersQueue.Pop();
-    TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(FolderName);
-
-    if (!Plugin.IsValid())
-    {
-        if (bIsSync)
-            return;
+    // Получаем класс для фильтра
+    UClass* Class = FilterClass.Get();
+    
+    return AllModAssets.FilterByPredicate([this, &ModName, Class](const FModAssetData& Asset){
+        if (!ModName.IsEmpty() && Asset.ModName != ModName)
+            return false;
         
-        if (GetWorld())
-            GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
-        else
-            FinishScan(EModScanResult::Failed);
+        if (!Class || Class == UObject::StaticClass())
+            return true;
         
-        return;
+        return DoesAssetMatchClass(Asset, Class);
+    });
+}
+
+bool UModKit::IsAssetFromMod(const FAssetData& Asset, const FString& ModName) const
+{
+    // Ищем все ассеты, после проверяем имя мода, а так же сам ассет (с помощью имени пакета)
+    for (const FModAssetData& ModAsset : AllModAssets)
+    {
+        if (ModAsset.ModName == ModName && ModAsset->PackageName == Asset.PackageName)
+            return true;
     }
+    
+    return false;
+}
+
+UClass* UModKit::LoadAssetClass(const FModAssetData& Asset, TSubclassOf<UObject> ExpectedClass)
+{
+    if (!Asset.IsValid())
+        return nullptr;
+    
+    // Ищем ассет по указанному UObject и пытаемся его загрузить
+    FString GeneratedClassPath;
+    if (Asset->GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassPath))
+    {
+        FSoftObjectPath SoftPath(GeneratedClassPath);
+        UClass* LoadedClass = Cast<UClass>(SoftPath.TryLoad());
+
+        if (LoadedClass && (!ExpectedClass || LoadedClass->IsChildOf(ExpectedClass)))
+            return LoadedClass;
+    }
+    
+    return nullptr;
+}
+
+UObject* UModKit::LoadAssetObject(const FModAssetData& Asset, TSubclassOf<UObject> ExpectedClass)
+{
+    if (!Asset.IsValid())
+        return nullptr;
+    
+    // Ищем ассет по указанному UObject и пытаемся его загрузить
+    UObject* LoadedObject = Asset->GetAsset();
+    if (LoadedObject && (!ExpectedClass || LoadedObject->IsA(ExpectedClass)))
+        return LoadedObject;
+    
+    return nullptr;
+}
+
+void UModKit::SetActiveAsset(FName Slot, const FModAssetData& Asset)
+{
+    // Добавляем новый ассет, если вдруг он не валидны, то удаляем
+    // На случай, если мы меняем Sosed, и он не валидный больше
+    if (Asset.IsValid())
+        ActiveSlots.FindOrAdd(Slot) = Asset;
+    else 
+        ActiveSlots.Remove(Slot);
+}
+
+bool UModKit::GetActiveAsset(FName Slot, FModAssetData& OutAsset)
+{
+    // Поиск ассета по имени слота
+    if (const FModAssetData* Asset = ActiveSlots.Find(Slot))
+    {
+        OutAsset = *Asset;
+        return true;
+    }
+    
+    return false;
+}
+
+bool UModKit::HasActiveAsset(FName Slot) const
+{
+    const FModAssetData* Asset = ActiveSlots.Find(Slot);
+    return Asset != nullptr && Asset->IsValid();
+}
+
+void UModKit::ClearActiveAsset(FName Slot)
+{
+    if (ActiveSlots.Contains(Slot))
+        ActiveSlots.Remove(Slot);
+}
+
+bool UModKit::DoesAssetMatchClass(const FAssetData& Asset, UClass* Class) const
+{
+    // Класс не задан
+    if (!Class)
+        return false;
     
     FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
     IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+    const FName AssetClassName = Asset.AssetClass;
     
-    FString PluginContentPath = Plugin->GetMountedAssetPath();
-    if (PluginContentPath.EndsWith(TEXT("/")))
-        PluginContentPath.LeftChopInline(1);
-    AssetRegistry.ScanPathsSynchronous({ PluginContentPath }, true);
-    
-    TSet<FName> NeighborClassNames;
+    // Это карта?
+    if (Class == UWorld::StaticClass())
     {
-        const TArray<FName> RootClasses = { ASosed::StaticClass()->GetFName() };
-        AssetRegistry.GetDerivedClassNames(RootClasses, TSet<FName>(), NeighborClassNames);
+        static const FName NAME_World(TEXT("World"));
+        return AssetClassName == NAME_World;
     }
     
-    FMod NewMod;
-    NewMod.Name = Plugin->GetName();
-    NewMod.FriendlyName = Plugin->GetDescriptor().FriendlyName;
-    NewMod.Description = Plugin->GetDescriptor().Description;
-    NewMod.Author = Plugin->GetDescriptor().CreatedBy;
-    NewMod.Version = Plugin->GetDescriptor().VersionName;
-    NewMod.bIsBetaVersion = Plugin->GetDescriptor().bIsBetaVersion;
-    
-    FString IconPath = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources/Icon128.png"));
-    if (FPaths::FileExists(IconPath))
+    // Это блюпринт?
+    static const FName NAME_Blueprint(TEXT("Blueprint"));
+    static const FName NAME_BlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
+
+    if (AssetClassName == NAME_Blueprint || AssetClassName == NAME_BlueprintGeneratedClass)
     {
-        UTexture2D* IconTexture = UKismetRenderingLibrary::ImportFileAsTexture2D(this, IconPath);
-        if (IconTexture)
-        {
-            IconTexture->AddToRoot();
-            NewMod.IconBrush.SetResourceObject(IconTexture);
-            NewMod.IconBrush.ImageSize = FVector2D(IconTexture->GetSizeX(), IconTexture->GetSizeY());
-        }
-        else
-        {
-            NewMod.IconBrush.DrawAs = ESlateBrushDrawType::NoDrawType; 
-            NewMod.IconBrush.ImageSize = FVector2D(128.f, 128.f);
-        }
+        TSet<FName> DerivedClassNames;
+        AssetRegistry.GetDerivedClassNames({ Class->GetFName() }, TSet<FName>(), DerivedClassNames);
+
+        const FName GeneratedClassName(*(Asset.AssetName.ToString() + TEXT("_C")));
+        return DerivedClassNames.Contains(GeneratedClassName);
     }
     
-    AllMods.Add(NewMod);
-    
-    FARFilter Filter;
-    Filter.PackagePaths.Add(FName(*PluginContentPath));
-    Filter.bRecursivePaths = true;
-    
-    Filter.ClassNames.Add(UWorld::StaticClass()->GetFName());
-    Filter.ClassNames.Add(UBlueprint::StaticClass()->GetFName());
-    Filter.ClassNames.Add(UBlueprintGeneratedClass::StaticClass()->GetFName());
+    // Это что-то другое?
+    TSet<FName> DerivedClassNames;
+    AssetRegistry.GetDerivedClassNames({ Class->GetFName() }, TSet<FName>(), DerivedClassNames);
 
-    TArray<FAssetData> ModAssets;
-    AssetRegistry.GetAssets(Filter, ModAssets);
-
-    static const FName NAME_Blueprint = FName(TEXT("Blueprint"));
-    static const FName NAME_BlueprintGeneratedClass = FName(TEXT("BlueprintGeneratedClass"));
-    static const FName NAME_World = FName(TEXT("World"));
-    
-    for (const FAssetData& Asset : ModAssets)
-    {
-        FString CurrentObjectPath = Asset.ObjectPath.ToString();
-        FName CurrentAssetClass = Asset.AssetClass;
-        
-        UE_LOG(LogModKit, Display, TEXT("Class PackagePath=%s"), *Asset.PackagePath.ToString());
-        UE_LOG(LogModKit, Display, TEXT("Asset AssetName=%s, AssetClass=%s"), *Asset.AssetName.ToString(), *CurrentAssetClass.ToString());
-
-        FString ClassTextPath = CurrentObjectPath;
-        if (CurrentAssetClass == UBlueprint::StaticClass()->GetFName())
-            ClassTextPath = FString::Printf(TEXT("BlueprintGeneratedClass'%s'"), *(CurrentObjectPath + TEXT("_C")));
-        
-        UE_LOG(LogModKit, Display, TEXT("ClassPath=%s, ClassTextPath=%s"), *CurrentObjectPath, *ClassTextPath);
-        
-        if (CurrentAssetClass == NAME_World)
-        {
-            FModData NewMap;
-            static_cast<FMod&>(NewMap) = NewMod; 
-            NewMap.AssetData = Asset;
-            AllModMaps.Add(NewMap);
-        }
-        else if (CurrentAssetClass == NAME_Blueprint || CurrentAssetClass == NAME_BlueprintGeneratedClass)
-        {
-            const FName GeneratedClassName(*(Asset.AssetName.ToString() + TEXT("_C")));
-
-            if (NeighborClassNames.Contains(GeneratedClassName))
-            {
-                FModData NewNeighbor;
-                static_cast<FMod&>(NewNeighbor) = NewMod;
-                NewNeighbor.AssetData = Asset;
-                AllModNeighbors.Add(NewNeighbor);
-            }
-        }
-    }
-    
-    if (!bIsSync)
-    {
-        if (GetWorld())
-            GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UModKit::ProcessNextMod);
-        else
-            FinishScan(EModScanResult::Failed);
-    }
+    return DerivedClassNames.Contains(AssetClassName) || AssetClassName == Class->GetFName();
 }
+#pragma endregion
 
-void UModKit::FinishScan(EModScanResult Result)
+#pragma region Steam Workshop
+USteamWorkshop* UModKit::GetSteamWorkshop()
 {
-    if (!bIsScanning)
-        return;
-    
-    ModFoldersQueue.Empty();
-    
-    bIsScanning = false;
-    bIsSync = false;
-    OnModsScanCompleted.Broadcast(Result);
+    if (!SteamWorkshop)
+        SteamWorkshop = NewObject<USteamWorkshop>(this);
+
+    return SteamWorkshop;
 }
+#pragma endregion

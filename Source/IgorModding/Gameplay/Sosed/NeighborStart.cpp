@@ -77,13 +77,19 @@ void ANeighborStart::BeginPlay()
 	UHelloNeighborRebornGameInstance* GameInstance = Cast<UHelloNeighborRebornGameInstance>(GetGameInstance());
 	if (GameInstance && GameInstance->GetModKit())
 	{
-		FModData NewNeighbor;
-		if (!GameInstance->GetModKit()->GetActiveModNeighbor(NewNeighbor, ResolvedClassToSpawn))
+		UModKit* ModKit = GameInstance->GetModKit();
+		FModAssetData ModNeighbor;
+
+		if (ModKit->GetActiveAsset(TEXT("Neighbor"), ModNeighbor))
 		{
-			if (!ClassSpawn.IsNull())
-				ResolvedClassToSpawn = ClassSpawn.LoadSynchronous();
+			UClass* LoadedClass = ModKit->LoadAssetClass(ModNeighbor, ASosed::StaticClass());
+			if (LoadedClass)
+				ResolvedClassToSpawn = LoadedClass;
 		}
 	}
+	
+	if (!ResolvedClassToSpawn && !ClassSpawn.IsNull())
+		ResolvedClassToSpawn = ClassSpawn.LoadSynchronous();
 	
 	if (ResolvedClassToSpawn)
 	{

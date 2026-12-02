@@ -58,6 +58,7 @@ class MODKIT_API USteamWorkshop : public UObject
 
 public:
 	USteamWorkshop();
+	virtual void PostInitProperties() override;
 	virtual void BeginDestroy() override;
 
 #pragma region Status & Queries

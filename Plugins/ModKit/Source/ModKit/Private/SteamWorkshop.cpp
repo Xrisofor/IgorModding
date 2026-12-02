@@ -5,14 +5,24 @@
 #include "TimerManager.h"
 #include "Engine/World.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogModKitWorkshop, Log, All);
 
 #pragma region Init
 USteamWorkshop::USteamWorkshop()
 {
+}
+
+void USteamWorkshop::PostInitProperties()
+{
+	Super::PostInitProperties();
+
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
-	// Если Steam доступен, то инициализируем каллбеки
-	if (IsAvailable())
+	// Не трогаем Steam API при создании CDO на старте движка
+	if (!HasAnyFlags(RF_ClassDefaultObject) && IsAvailable())
 		InitializeCallbacks();
 #endif
 }
@@ -52,6 +62,17 @@ void USteamWorkshop::InitializeCallbacks()
 #pragma region Status & Queries
 bool USteamWorkshop::IsAvailable() const
 {
+#if PLATFORM_WINDOWS
+#if PLATFORM_64BITS
+	if (GetModuleHandleW(TEXT("steam_api64.dll")) == nullptr)
+#else
+	if (GetModuleHandleW(TEXT("steam_api.dll")) == nullptr)
+#endif
+	{
+		return false;
+	}
+#endif
+
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 	return SteamAPI_IsSteamRunning() && (SteamUGC() != nullptr);
 #else
@@ -194,6 +215,8 @@ void USteamWorkshop::SyncSubscriptions()
 {
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 	if (!IsAvailable()) return;
+
+	InitializeCallbacks();
 
 	// Получаем кол-во всех подписанных предметов
 	const uint32 NumSubscribed = SteamUGC()->GetNumSubscribedItems();

@@ -20,7 +20,6 @@ private:
 	void RegisterMenus();
 	void CreateButtonClicked() { FGlobalTabmanager::Get()->TryInvokeTab(HelloNeighborCreateNewModTabName); };
 
-	TArray<FString> GetAllMods();
 	static FString GetSteamAppIdPath()
 	{
 		static const FString Path = FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("steam_appid.txt"));
@@ -28,9 +27,10 @@ private:
 	}
 	
 	TSharedRef<class SWidget> GenerateModMenu(bool bIsPublishMenu);
-	void FillPlatformSubMenu(class FMenuBuilder& MenuBuilder, FString ModName, bool bIsPublishMenu);
+	void FillPlatformSubMenu(class FMenuBuilder& MenuBuilder, TSharedRef<class IPlugin> ModPlugin, bool bIsPublishMenu);
 
 	TSharedRef<class SDockTab> OnSpawnCreateTab(const class FSpawnTabArgs& SpawnTabArgs);
 	void OpenModEditor(TSharedRef<class IPlugin> Plugin);
+	void FixUpRedirectors(TSharedRef<class IPlugin> ModPlugin);
 	FReply OnEditModFinished(UModMetadataObject* ModMetadataObject, TSharedRef<class IPlugin> Plugin, TSharedPtr<SWindow> PropertiesWindow);
 };

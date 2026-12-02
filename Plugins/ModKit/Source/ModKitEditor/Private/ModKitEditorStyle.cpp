@@ -1,9 +1,9 @@
 // (C) Xrisofor
 
 #include "ModKitEditorStyle.h"
+#include "ModKitModule.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IPluginManager.h"
 
 TSharedPtr< FSlateStyleSet > FModKitEditorStyle::StyleInstance = NULL;
 
@@ -38,10 +38,9 @@ const FVector2D Icon80x80(80.0f, 80.0f);
 TSharedRef< FSlateStyleSet > FModKitEditorStyle::Create()
 {
 	TSharedRef< FSlateStyleSet > Style = MakeShareable(new FSlateStyleSet("ModKitEditorStyle"));
-	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModKit")))
-	{
-		Style->SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
-	}
+	const FString PluginBaseDir = FModKitModule::GetPluginBaseDir();
+	if (!PluginBaseDir.IsEmpty())
+		Style->SetContentRoot(PluginBaseDir / TEXT("Resources"));
 
 	Style->Set("ModKitEditor.ModIcon", new IMAGE_BRUSH(TEXT("Icon128"), Icon80x80));
 	
@@ -63,9 +62,7 @@ TSharedRef< FSlateStyleSet > FModKitEditorStyle::Create()
 void FModKitEditorStyle::ReloadTextures()
 {
 	if (FSlateApplication::IsInitialized())
-	{
 		FSlateApplication::Get().GetRenderer()->ReloadTextureResources();
-	}
 }
 
 const ISlateStyle& FModKitEditorStyle::Get()

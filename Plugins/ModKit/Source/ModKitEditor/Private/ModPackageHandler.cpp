@@ -1,12 +1,12 @@
 ﻿// (C) Xrisofor
 
 #include "ModPackageHandler.h"
-#include "ModKitEditorSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "PlatformInfo.h"
 #include "EditorStyleSet.h"
 #include "IUATHelperModule.h"
 #include "Async/Async.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -52,7 +52,7 @@ FString FModPackageHandler::GetCookFlavor(const FString& Platform)
 
 void FModPackageHandler::PackageMod(FString ModName, FString TargetPlatform, FString CookFlavor, FOnPackageComplete OnComplete)
 {
-    // Find Plugin
+    // Ищем плагин, если он не валидный, то выдаем ошибку
     if (!IPluginManager::Get().FindPlugin(ModName).IsValid())
     {
         OnComplete.ExecuteIfBound(false, ModName, TargetPlatform);
@@ -67,17 +67,36 @@ void FModPackageHandler::PackageMod(FString ModName, FString TargetPlatform, FSt
     const FString ProjectName = FPaths::GetBaseFilename(ProjectPath);
     const FString ArchivePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ModArchive") / ModName);
     
-    // UE Editor CMD
+    // UE Editor CMD (не забыть изменить под UE5!)
     const FString EditorExe = TEXT("UE4Editor-Cmd.exe");
     FString StageFolder = GetStageFolderName(TargetPlatform, CookFlavor);
-    
-    // Has a release been created?
-    const FString ReleasePath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Releases"), UModKitEditorSettings::Get()->BasedOnReleaseVersion, StageFolder);
-    if (!FPaths::DirectoryExists(ReleasePath))
+
+    // Ищем последний созданный релиз, который содержит StageFolder
+    const FString ReleasesDir = FPaths::Combine(FPaths::ProjectDir(), TEXT("Releases"));
+    TArray<FString> ReleaseDirs;
+    if (FPaths::DirectoryExists(ReleasesDir))
+    {
+        IFileManager::Get().FindFiles(ReleaseDirs, *(ReleasesDir / TEXT("*")), false, true);
+        ReleaseDirs.Sort([](const FString& A, const FString& B) { return A > B; });
+    }
+
+    FString ReleaseVersion;
+    for (const FString& DirName : ReleaseDirs)
+    {
+        if (FPaths::DirectoryExists(FPaths::Combine(ReleasesDir, DirName, StageFolder)))
+        {
+            ReleaseVersion = DirName;
+            break;
+        }
+    }
+
+    // Релиз версии нет, выдаем ошибку
+    if (ReleaseVersion.IsEmpty())
     {
         FNotificationInfo Info(FText::Format(
-            NSLOCTEXT("ModKitEditor", "PkgNoRelease", "Base release not found: {0}"),
-            FText::FromString(ReleasePath)));
+            NSLOCTEXT("ModKitEditor", "PkgNoRelease", "Base release not found for {0} in: {1}"),
+            FText::FromString(StageFolder),
+            FText::FromString(ReleasesDir)));
         Info.ExpireDuration = 8.0f;
         TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
         if (Item.IsValid()) Item->SetCompletionState(SNotificationItem::CS_Fail);
@@ -89,14 +108,14 @@ void FModPackageHandler::PackageMod(FString ModName, FString TargetPlatform, FSt
     FString PlatformArgs = FString::Printf(TEXT("-platform=%s -targetplatform=%s"), *TargetPlatform, *TargetPlatform);
     if (!CookFlavor.IsEmpty()) PlatformArgs += FString::Printf(TEXT(" -cookflavor=%s"), *CookFlavor);
 
-    // -dlcname - plugin to cook as DLC (output goes to Mods/<ModName>)
-    // -basedonreleaseversion - only assets that differ from the release are packed
-    // -DLCIncludeEngineContent - include engine assets the mod uses that are missing in the release
-    // -unversionedcookedcontent - must match the base release, otherwise the pak will not load in the game
-    // -nocompile/-nocompileeditor - C++ is already built, the mod contains content only
+    // -dlcname - плагин, который нужно закукить как DLC (результат попадает в Mods/<ModName>)
+    // -basedonreleaseversion - упаковываются только ассеты, отличающиеся от релизной версии
+    // -DLCIncludeEngineContent - включить ассеты движка, которые использует мод, но которых нет в релизе
+    // -unversionedcookedcontent - должен совпадать с базовым релизом, иначе pak не загрузится в игре
+    // -nocompile/-nocompileeditor - C++ уже собран, мод содержит только контент
     const FString CommandLine = FString::Printf(
         TEXT("BuildCookRun -project=\"%s\" -noP4 -clientconfig=Development -nocompile -nocompileeditor -installed -ue4exe=%s -utf8output %s -cook -unversionedcookedcontent -pak -dlcname=\"%s\" -DLCIncludeEngineContent -basedonreleaseversion=%s -stage -archive -archivedirectory=\"%s\""),
-        *ProjectPath, *EditorExe, *PlatformArgs, *ModName, *UModKitEditorSettings::Get()->BasedOnReleaseVersion, *ArchivePath
+        *ProjectPath, *EditorExe, *PlatformArgs, *ModName, *ReleaseVersion, *ArchivePath
     );
     
     FText TaskName = FText::Format(NSLOCTEXT("ModKitEditor", "PkgTask", "{0} ({1})"), FText::FromString(ModName), FText::FromString(TargetPlatform));

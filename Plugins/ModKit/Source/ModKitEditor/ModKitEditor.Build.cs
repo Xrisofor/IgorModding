@@ -14,7 +14,6 @@ public class ModKitEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"DeveloperSettings",
 				"Json",
 				"ModKit"
 			}
@@ -38,7 +37,9 @@ public class ModKitEditor : ModuleRules
 				"PropertyEditor",
 				"MainFrame",
 				"UATHelper",
-				"SourceControl"
+				"SourceControl",
+				"AssetRegistry",
+				"AssetTools"
 			}
 		);
 

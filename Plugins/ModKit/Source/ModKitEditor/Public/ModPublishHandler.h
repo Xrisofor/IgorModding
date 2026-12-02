@@ -5,12 +5,7 @@
 #include "CoreMinimal.h"
 #include "TickableEditorObject.h"
 #include "Widgets/Notifications/SNotificationList.h"
-
-// Only PC (No Mobile)
-#if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
-	#include "ThirdParty/Steamworks/Steamv151/sdk/public/steam/steam_api.h"
-	#include "ThirdParty/Steamworks/Steamv151/sdk/public/steam/isteamugc.h"
-#endif
+#include "SteamWorkshop.h"
 
 class FModPublishHandler : public FTickableEditorObject
 {

@@ -2,6 +2,7 @@
 
 #include "ModKitEditor.h"
 
+#include "ModKit.h"
 #include "ModKitEditorStyle.h"
 #include "ModPluginWizardDefinition.h"
 #include "ModMetadataObject.h"
@@ -19,6 +20,12 @@
 #include "SourceControlOperations.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "UObject/ObjectRedirector.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include "ToolMenus.h"
 #include "Framework/Application/SlateApplication.h"
@@ -45,6 +52,7 @@ void FModKitEditorModule::StartupModule()
 {
 	FModKitEditorStyle::Initialize();
 
+	// Запускаем Steam с помощью steam_appid.txt. Если этого не нужно, просто закомментировать (пока-что)
 	FString AppId;
 	if (GConfig->GetString(TEXT("OnlineSubsystemSteam"), TEXT("SteamDevAppId"), AppId, GEngineIni) && !AppId.IsEmpty())
 		FFileHelper::SaveStringToFile(AppId, *GetSteamAppIdPath());
@@ -80,6 +88,7 @@ void FModKitEditorModule::ShutdownModule()
 	
 	SteamAPI_Shutdown();
 	
+	// Удаляем steam_appid.txt
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FString Path = GetSteamAppIdPath();
     
@@ -96,7 +105,7 @@ void FModKitEditorModule::RegisterMenus()
 	{
 		FToolMenuSection& Section = Toolbar->FindOrAddSection("ModKitEditor");
 		
-		// Create Mod ToolBar Button
+		// Создаем кнопку на тулбаре "Создать мод"
 		FToolMenuEntry CreateModEntry = FToolMenuEntry::InitToolBarButton(
 			"CreateModButton",
 			FUIAction(FExecuteAction::CreateRaw(this, &FModKitEditorModule::CreateButtonClicked)),
@@ -106,7 +115,7 @@ void FModKitEditorModule::RegisterMenus()
 		);
 		Section.AddEntry(CreateModEntry);
 		
-		// Package Mod Combo Button
+		// Создаем комб. кнопку "Упаковать мод"
 		FToolMenuEntry PackageEntry = FToolMenuEntry::InitComboButton(
 			"PackageMenu", 
 			FUIAction(),
@@ -117,10 +126,10 @@ void FModKitEditorModule::RegisterMenus()
 		);
 		Section.AddEntry(PackageEntry);
 		
-		// If Steam Init & Steam User Auth
+		// Если Steam запущен, и пользователь залогиненный
 		if (SteamAPI_Init() && SteamUser()->BLoggedOn())
 		{
-			// Publication Mod Combo Button
+			// Создаем комб. кнопку "Опубликовать мод"
 			FToolMenuEntry PublishEntry = FToolMenuEntry::InitComboButton(
 				"PublicationMenu", 
 				FUIAction(),
@@ -142,7 +151,7 @@ void FModKitEditorModule::RegisterMenus()
 TSharedRef<SWidget> FModKitEditorModule::GenerateModMenu(bool bIsPublishMenu)
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
-	TArray<FString> AllMods = GetAllMods();
+	TArray<TSharedRef<IPlugin>> AllMods = UModKit::GetDiscoveredModPlugins();
 
 	if (AllMods.Num() == 0)
 	{
@@ -150,12 +159,13 @@ TSharedRef<SWidget> FModKitEditorModule::GenerateModMenu(bool bIsPublishMenu)
 		return MenuBuilder.MakeWidget();
 	}
 
-	for (const FString& ModName : AllMods)
+	for (const TSharedRef<IPlugin>& ModPlugin : AllMods)
 	{
+		const FString& ModName = ModPlugin->GetName();
 		MenuBuilder.AddSubMenu(
 			FText::FromString(ModName),
 			FText::Format(LOCTEXT("ModSubMenuT", "Options for {0}"), FText::FromString(ModName)),
-			FNewMenuDelegate::CreateRaw(this, &FModKitEditorModule::FillPlatformSubMenu, ModName, bIsPublishMenu),
+			FNewMenuDelegate::CreateRaw(this, &FModKitEditorModule::FillPlatformSubMenu, ModPlugin, bIsPublishMenu),
 			false,
 			FSlateIcon(FModKitEditorStyle::Get().GetStyleSetName(), "ModKitEditor.ModFolder")
 		);
@@ -164,8 +174,9 @@ TSharedRef<SWidget> FModKitEditorModule::GenerateModMenu(bool bIsPublishMenu)
 	return MenuBuilder.MakeWidget();
 }
 
-void FModKitEditorModule::FillPlatformSubMenu(FMenuBuilder& MenuBuilder, FString ModName, bool bIsPublishMenu)
+void FModKitEditorModule::FillPlatformSubMenu(FMenuBuilder& MenuBuilder, TSharedRef<IPlugin> ModPlugin, bool bIsPublishMenu)
 {
+	const FString ModName = ModPlugin->GetName();
 	const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
 	const bool bAllPlatforms = !Project || Project->TargetPlatforms.Num() == 0;
 
@@ -214,33 +225,49 @@ void FModKitEditorModule::FillPlatformSubMenu(FMenuBuilder& MenuBuilder, FString
 	MenuBuilder.AddMenuSeparator();
 
 	MenuBuilder.AddMenuEntry(
+		LOCTEXT("OpenInExplorer", "Open in Explorer"),
+		LOCTEXT("OpenInExplorerTip", "Open the mod folder in file explorer"),
+		FSlateIcon(FModKitEditorStyle::GetStyleSetName(), "ModKitEditor.ModFolder"),
+		FUIAction(FExecuteAction::CreateLambda([ModPlugin]() {
+			FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(ModPlugin->GetBaseDir()));
+		}))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("OpenPackagedFolder", "Open Packaged Folder"),
+		LOCTEXT("OpenPackagedFolderTip", "Open the packaged mod output folder"),
+		FSlateIcon(FModKitEditorStyle::GetStyleSetName(), "ModKitEditor.PackageMod"),
+		FUIAction(
+			FExecuteAction::CreateLambda([ModName]() {
+				FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(FModPackageHandler::GetPackagePath(ModName)));
+			}),
+			FCanExecuteAction::CreateLambda([ModName]() {
+				return FPaths::DirectoryExists(FModPackageHandler::GetPackagePath(ModName));
+			})
+		)
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("FixUpRedirectors", "Fix Up Redirectors"),
+		LOCTEXT("FixUpRedirectorsTip", "Fix up all asset redirectors inside this mod"),
+		FSlateIcon(GET_EDITOR_STYLE_NAME, "ContentBrowser.AssetActions.Duplicate"),
+		FUIAction(FExecuteAction::CreateRaw(this, &FModKitEditorModule::FixUpRedirectors, ModPlugin))
+	);
+
+	MenuBuilder.AddMenuSeparator();
+
+	MenuBuilder.AddMenuEntry(
 		LOCTEXT("EditMod", "Edit Mod Properties..."),
 		LOCTEXT("EditModTip", "Change name, description, author, etc."),
 		FSlateIcon(FModKitEditorStyle::GetStyleSetName(), "ModKitEditor.CreateNewMod"),
-		FUIAction(FExecuteAction::CreateLambda([this, ModName]() {
-			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ModName);
-			if (Plugin.IsValid())
-			{
-				this->OpenModEditor(Plugin.ToSharedRef());
-			}
+		FUIAction(FExecuteAction::CreateLambda([this, ModPlugin]() {
+			this->OpenModEditor(ModPlugin);
 		}))
 	);
 }
 #pragma endregion
 
-#pragma region Get All Mods | On Spawn Create Tab | Open Mod Editor
-TArray<FString> FModKitEditorModule::GetAllMods()
-{
-	TArray<FString> AllMods;
-	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
-	for (TSharedRef<IPlugin> Plugin : Plugins)
-	{
-		if (Plugin->GetBaseDir().StartsWith(FPaths::ProjectModsDir()))
-			AllMods.Add(Plugin->GetName());
-	}
-	return AllMods;
-}
-
+#pragma region On Spawn Create Tab | Open Mod Editor
 TSharedRef<SDockTab> FModKitEditorModule::OnSpawnCreateTab(const FSpawnTabArgs& SpawnTabArgs)
 {
 	TSharedPtr<IPluginWizardDefinition> WizardDefinition = MakeShareable(new FModPluginWizardDefinition());
@@ -250,7 +277,7 @@ TSharedRef<SDockTab> FModKitEditorModule::OnSpawnCreateTab(const FSpawnTabArgs& 
 void FModKitEditorModule::OpenModEditor(TSharedRef<IPlugin> Plugin)
 {
     UModMetadataObject* MetadataObject = NewObject<UModMetadataObject>();
-	MetadataObject->TargetIconPath = Plugin->GetBaseDir() / TEXT("Resources/Icon128.png");
+	MetadataObject->TargetIconPath = UModKit::GetModIconPath(Plugin);
     MetadataObject->PopulateFromDescriptor(Plugin->GetDescriptor());
     MetadataObject->AddToRoot();
 
@@ -300,6 +327,47 @@ void FModKitEditorModule::OpenModEditor(TSharedRef<IPlugin> Plugin)
     );
 
     FSlateApplication::Get().AddModalWindow(PropertiesWindow.ToSharedRef(), FGlobalTabmanager::Get()->GetRootWindow());
+}
+
+void FModKitEditorModule::FixUpRedirectors(TSharedRef<IPlugin> ModPlugin)
+{
+	FString MountedPath = ModPlugin->GetMountedAssetPath();
+	if (MountedPath.EndsWith(TEXT("/")))
+	{
+		MountedPath.LeftChopInline(1);
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName(*MountedPath));
+	Filter.bRecursivePaths = true;
+	Filter.ClassNames.Add(UObjectRedirector::StaticClass()->GetFName());
+
+	TArray<FAssetData> AssetDataList;
+	AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
+
+	TArray<UObjectRedirector*> Redirectors;
+	for (const FAssetData& AssetData : AssetDataList)
+	{
+		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(AssetData.GetAsset()))
+		{
+			Redirectors.Add(Redirector);
+		}
+	}
+
+	if (Redirectors.Num() > 0)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		AssetToolsModule.Get().FixupReferencers(Redirectors);
+	}
+	else
+	{
+		FNotificationInfo Info(FText::Format(
+			LOCTEXT("NoRedirectorsFound", "No redirectors found in {0}"),
+			FText::FromString(ModPlugin->GetName())));
+		Info.ExpireDuration = 4.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
 }
 
 FReply FModKitEditorModule::OnEditModFinished(UModMetadataObject* MetadataObject, TSharedRef<IPlugin> Plugin, TSharedPtr<SWindow> PropertiesWindow)

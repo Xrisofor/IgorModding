@@ -1,11 +1,12 @@
 // (C) Xrisofor
 
 #include "ModPluginWizardDefinition.h"
+#include "ModKitModule.h"
 #include "ModKitEditorStyle.h"
-#include "ModKitEditorSettings.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "PluginDescriptor.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
@@ -14,10 +15,7 @@
 
 FModPluginWizardDefinition::FModPluginWizardDefinition()
 {
-	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModKit")))
-	{
-		PluginBaseDir = Plugin->GetBaseDir();
-	}
+	PluginBaseDir = FModKitModule::GetPluginBaseDir();
 	PopulateTemplatesSource();
 }
 
@@ -73,20 +71,14 @@ ELoadingPhase::Type FModPluginWizardDefinition::GetPluginLoadingPhase() const
 
 bool FModPluginWizardDefinition::GetTemplateIconPath(TSharedRef<FPluginTemplateDescription> InTemplate, FString& OutIconPath) const
 {
-	const UModKitEditorSettings* Settings = UModKitEditorSettings::Get();
-	const FString DefaultIcon = FPaths::Combine(PluginBaseDir, TEXT("Resources/Icon128.png"));
-
-	for (const FPluginTemplate& T : Settings->Templates)
+	const FString TemplateIcon = FPaths::Combine(InTemplate->OnDiskPath, TEXT("Resources/Icon128.png"));
+	if (FPaths::FileExists(TemplateIcon))
 	{
-		if (FPaths::IsSamePath(FPaths::Combine(PluginBaseDir, TEXT("Templates"), T.TemplatePath), InTemplate->OnDiskPath))
-		{
-			OutIconPath = FPaths::Combine(PluginBaseDir, TEXT("Resources"), T.IconFileName);
-			if (FPaths::FileExists(OutIconPath)) return true;
-			break;
-		}
+		OutIconPath = TemplateIcon;
+		return true;
 	}
-    
-	OutIconPath = DefaultIcon;
+
+	OutIconPath = FPaths::Combine(PluginBaseDir, TEXT("Resources/Icon128.png"));
 	return true;
 }
 
@@ -102,26 +94,62 @@ TArray<FString> FModPluginWizardDefinition::GetFoldersForSelection() const
 
 void FModPluginWizardDefinition::PopulateTemplatesSource()
 {
-	TArray<FPluginTemplate> Sorted = UModKitEditorSettings::Get()->Templates;
-	Sorted.RemoveAll([](const FPluginTemplate& T) { return !T.bEnabled; });
-	Sorted.Sort([](const FPluginTemplate& A, const FPluginTemplate& B) { return A.SortOrder < B.SortOrder; });
-
-	for (const FPluginTemplate& T : Sorted)
+	const FString TemplatesDir = FPaths::Combine(PluginBaseDir, TEXT("Templates"));
+	if (!FPaths::DirectoryExists(TemplatesDir))
 	{
-		const FString Path = FPaths::Combine(PluginBaseDir, TEXT("Templates"), T.TemplatePath);
-		if (!FPaths::DirectoryExists(Path))
+		return;
+	}
+
+	TArray<FString> SubDirs;
+	IFileManager::Get().FindFiles(SubDirs, *(TemplatesDir / TEXT("*")), false, true);
+	SubDirs.Sort();
+
+	for (const FString& DirName : SubDirs)
+	{
+		const FString TemplatePath = TemplatesDir / DirName;
+		TArray<FString> UPluginFiles;
+		IFileManager::Get().FindFiles(UPluginFiles, *(TemplatePath / TEXT("*.uplugin")), true, false);
+		if (UPluginFiles.Num() == 0)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("ModKit: template '%s' skipped, folder not found: %s"), *T.TemplateId.ToString(), *Path);
 			continue;
 		}
+
+		FPluginDescriptor Descriptor;
+		FText FailReason;
+		const FString DescriptorPath = TemplatePath / UPluginFiles[0];
+		if (!Descriptor.Load(DescriptorPath, FailReason))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("ModKit: failed to load template descriptor '%s': %s"), *DescriptorPath, *FailReason.ToString());
+			continue;
+		}
+
+		const FText DisplayName = Descriptor.FriendlyName.IsEmpty()
+			? FText::FromString(DirName)
+			: FText::FromString(Descriptor.FriendlyName);
+		const FText Description = FText::FromString(Descriptor.Description);
+
 		TemplateDefinitions.Add(MakeShared<FPluginTemplateDescription>(
-			T.TemplateName, T.TemplateDescription, Path, true, EHostType::Runtime));
+			DisplayName, Description, TemplatePath, Descriptor.bCanContainContent, EHostType::Runtime));
 	}
 }
 
 void FModPluginWizardDefinition::PluginCreated(const FString& PluginName, bool bWasSuccessful) const
 {
     if (!bWasSuccessful) return;
+
+    if (TSharedPtr<IPlugin> NewPlugin = IPluginManager::Get().FindPlugin(PluginName))
+    {
+        const FString ExpectedDescriptor = PluginName + TEXT(".uplugin");
+        TArray<FString> UPluginFiles;
+        IFileManager::Get().FindFiles(UPluginFiles, *(NewPlugin->GetBaseDir() / TEXT("*.uplugin")), true, false);
+        for (const FString& FileName : UPluginFiles)
+        {
+            if (!FileName.Equals(ExpectedDescriptor, ESearchCase::IgnoreCase))
+            {
+                IFileManager::Get().Delete(*(NewPlugin->GetBaseDir() / FileName));
+            }
+        }
+    }
     
     FString ProjectFilePath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
     FString ProjectJsonStr;

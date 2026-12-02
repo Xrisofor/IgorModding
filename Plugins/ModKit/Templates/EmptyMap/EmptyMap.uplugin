@@ -1,0 +1,10 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Empty Map",
+	"Description": "Creates a new empty map",
+	"Category": "Mods",
+	"CanContainContent": true,
+	"IsBetaVersion": false
+}

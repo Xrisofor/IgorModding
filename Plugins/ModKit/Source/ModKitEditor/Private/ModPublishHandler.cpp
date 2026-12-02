@@ -2,6 +2,7 @@
 
 #include "ModPublishHandler.h"
 #include "ModPackageHandler.h"
+#include "ModKit.h"
 #include "DesktopPlatformModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -77,7 +78,7 @@ void FModPublishHandler::SubmitModUpdate(PublishedFileId_t PublishedFileId)
 
 		if (IconToUse.IsEmpty() && bIsNewMod)
 		{
-			FString DefaultIcon = FPaths::Combine(ModPlugin->GetBaseDir(), TEXT("Resources"), TEXT("Icon128.png"));
+			FString DefaultIcon = UModKit::GetModIconPath(ModPlugin.ToSharedRef());
 			if (FPaths::FileExists(DefaultIcon)) IconToUse = DefaultIcon;
 		}
 		

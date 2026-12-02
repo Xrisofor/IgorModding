@@ -131,7 +131,7 @@ void UModKit::ProcessNextMod()
     NewMod.Version = Plugin->GetDescriptor().VersionName;
     NewMod.bIsBetaVersion = Plugin->GetDescriptor().bIsBetaVersion;
 
-    const FString IconPath = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources/Icon128.png"));
+    const FString IconPath = GetModIconPath(Plugin.ToSharedRef());
     if (FPaths::FileExists(IconPath))
     {
         if (UTexture2D* IconTexture = UKismetRenderingLibrary::ImportFileAsTexture2D(this, IconPath))
@@ -206,6 +206,26 @@ FString UModKit::GetModsDirectory() const
 #else
     return FPaths::ProjectModsDir();
 #endif
+}
+
+TArray<TSharedRef<IPlugin>> UModKit::GetDiscoveredModPlugins()
+{
+    TArray<TSharedRef<IPlugin>> ModPlugins;
+    const FString ModsDir = FPaths::ProjectModsDir();
+
+    // Получаем все обнаруженные плагины
+    for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+    {
+        if (Plugin->GetBaseDir().StartsWith(ModsDir))
+            ModPlugins.Add(Plugin);
+    }
+
+    return ModPlugins;
+}
+
+FString UModKit::GetModIconPath(const TSharedRef<IPlugin>& Plugin)
+{
+    return FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources/Icon128.png"));
 }
 #pragma endregion
 

@@ -61,29 +61,45 @@ public:
 	virtual void BeginDestroy() override;
 
 #pragma region Status & Queries
+	// Проверяет, доступен ли Steam Workshop на текущей платформе
+	// Checks whether Steam Workshop is available on the current platform
 	UFUNCTION(BlueprintPure, Category = "Mod Kit|Workshop")
 	bool IsAvailable() const;
 	
+	// Возвращает список всех модов, на которые оформлена подписка, включая их текущее состояние загрузки и установки
+	// Returns all subscribed mods, including their current download and installation states
 	UFUNCTION(BlueprintCallable, Category = "Mod Kit|Workshop")
 	TArray<FModWorkshopItem> GetAllSubscribedMods();
 	
+	// Возвращает пути к папкам установленных модов, которые не требуют обновления
+	// Returns the installation paths of installed mods that do not require an update
 	UFUNCTION(BlueprintCallable, Category = "Mod Kit|Workshop")
 	TArray<FString> GetInstalledPaths();
 #pragma endregion
 
 #pragma region Downloading
+	// Запускает загрузку или обновление мода по его Steam Workshop ID. Возвращает результат отправки запроса на загрузку
+	// Starts downloading or updating a mod by its Steam Workshop ID. Returns whether the download request was successfully queued
 	UFUNCTION(BlueprintCallable, Category = "Mod Kit|Workshop")
 	bool DownloadMod(int64 ModId);
 	
+	// Проверяет все активные подписки и запускает загрузку или обновление модов, которые отсутствуют на диске или устарели
+	// Checks all active subscriptions and starts downloading or updating mods that are missing or outdated
 	UFUNCTION(BlueprintCallable, Category = "Mod Kit|Workshop")
 	void SyncSubscriptions();
 
+	// Вызывается при обновлении прогресса загрузки мода. Передаёт ID мода, прогресс от 0 до 1, количество загруженных байт и общий размер
+	// Called when a mod's download progress is updated. Provides the mod ID, progress from 0 to 1, downloaded bytes, and total size
 	UPROPERTY(BlueprintAssignable, Category = "Mod Kit|Workshop")
 	FOnModWorkshopDownloadProgress OnDownloadProgress;
 
+	// Вызывается после завершения загрузки или установки мода. Передаёт ID мода и результат операции
+	// Called when a mod's download or installation is completed. Provides the mod ID and the operation result
 	UPROPERTY(BlueprintAssignable, Category = "Mod Kit|Workshop")
 	FOnModWorkshopDownloadCompleted OnDownloadCompleted;
 	
+	// Вызывается при изменении списка подписок Steam Workshop
+	// Called when the Steam Workshop subscription list changes
 	UPROPERTY(BlueprintAssignable, Category = "Mod Kit|Workshop")
 	FOnModWorkshopSubscriptionsChanged OnSubscriptionsChanged;
 	

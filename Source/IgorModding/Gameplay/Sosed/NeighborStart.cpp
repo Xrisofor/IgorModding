@@ -2,14 +2,12 @@
 
 #include "../../Gameplay/Sosed/NeighborStart.h"
 #include "../../Gameplay/Sosed/Sosed.h"
-#include "../../HelloNeighborRebornGameInstance.h"
-#include "../../Modding/ModKit.h"
+#include "ModKit.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/ArrowComponent.h"
 #include "Engine/Texture2D.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BillboardComponent.h"
-#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 
 ANeighborStart::ANeighborStart(const FObjectInitializer& ObjectInitializer)
@@ -74,10 +72,8 @@ void ANeighborStart::BeginPlay()
 	Super::BeginPlay();
 	TSubclassOf<ASosed> ResolvedClassToSpawn;
 	
-	UHelloNeighborRebornGameInstance* GameInstance = Cast<UHelloNeighborRebornGameInstance>(GetGameInstance());
-	if (GameInstance && GameInstance->GetModKit())
+	if (UModKit* ModKit = GetGameInstance()->GetSubsystem<UModKit>())
 	{
-		UModKit* ModKit = GameInstance->GetModKit();
 		FModAssetData ModNeighbor;
 
 		if (ModKit->GetActiveAsset(TEXT("Neighbor"), ModNeighbor))

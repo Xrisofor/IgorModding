@@ -1,7 +1,7 @@
 // (C) Xrisofor
 
 #include "HelloNeighborRebornGameInstance.h"
-#include "Modding/ModKit.h"
+#include "ModKit.h"
 
 void UHelloNeighborRebornGameInstance::Init()
 {
@@ -9,7 +9,7 @@ void UHelloNeighborRebornGameInstance::Init()
 
 	if (!IsValid(ModKit))
 	{
-		ModKit = NewObject<UModKit>(this);
+		ModKit = GetSubsystem<UModKit>();
 		ModKit->FindMods();
 	}
 }

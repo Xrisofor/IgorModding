@@ -4,7 +4,8 @@
 	"VersionName": "1.0",
 	"FriendlyName": "Empty Map",
 	"Description": "Creates a new empty map",
-	"Category": "Mods",
+	"Category": "Template",
 	"CanContainContent": true,
-	"IsBetaVersion": false
+	"IsBetaVersion": false,
+	"EngineVersion": "4.27.0"
 }

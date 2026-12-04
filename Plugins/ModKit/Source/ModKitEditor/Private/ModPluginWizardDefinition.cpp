@@ -108,11 +108,9 @@ void FModPluginWizardDefinition::PopulateTemplatesSource()
 	{
 		const FString TemplatePath = TemplatesDir / DirName;
 		TArray<FString> UPluginFiles;
-		IFileManager::Get().FindFiles(UPluginFiles, *(TemplatePath / TEXT("*.uplugin")), true, false);
+		IFileManager::Get().FindFiles(UPluginFiles, *(TemplatePath / TEXT("*.template")), true, false);
 		if (UPluginFiles.Num() == 0)
-		{
 			continue;
-		}
 
 		FPluginDescriptor Descriptor;
 		FText FailReason;
@@ -137,19 +135,24 @@ void FModPluginWizardDefinition::PluginCreated(const FString& PluginName, bool b
 {
     if (!bWasSuccessful) return;
 
-    if (TSharedPtr<IPlugin> NewPlugin = IPluginManager::Get().FindPlugin(PluginName))
-    {
-        const FString ExpectedDescriptor = PluginName + TEXT(".uplugin");
-        TArray<FString> UPluginFiles;
-        IFileManager::Get().FindFiles(UPluginFiles, *(NewPlugin->GetBaseDir() / TEXT("*.uplugin")), true, false);
-        for (const FString& FileName : UPluginFiles)
-        {
-            if (!FileName.Equals(ExpectedDescriptor, ESearchCase::IgnoreCase))
-            {
-                IFileManager::Get().Delete(*(NewPlugin->GetBaseDir() / FileName));
-            }
-        }
-    }
+	if (TSharedPtr<IPlugin> NewPlugin = IPluginManager::Get().FindPlugin(PluginName))
+	{
+		const FString PluginBaseDirOnDisk = NewPlugin->GetBaseDir();
+		
+		TArray<FString> TemplateFiles;
+		IFileManager::Get().FindFiles(TemplateFiles, *(PluginBaseDirOnDisk / TEXT("*.template")), true, false);
+		for (const FString& FileName : TemplateFiles)
+			IFileManager::Get().Delete(*(PluginBaseDirOnDisk / FileName));
+		
+		const FString ExpectedDescriptor = PluginName + TEXT(".uplugin");
+		TArray<FString> UPluginFiles;
+		IFileManager::Get().FindFiles(UPluginFiles, *(PluginBaseDirOnDisk / TEXT("*.uplugin")), true, false);
+		for (const FString& FileName : UPluginFiles)
+		{
+			if (!FileName.Equals(ExpectedDescriptor, ESearchCase::IgnoreCase))
+				IFileManager::Get().Delete(*(PluginBaseDirOnDisk / FileName));
+		}
+	}
     
     FString ProjectFilePath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
     FString ProjectJsonStr;
